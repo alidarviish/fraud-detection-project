@@ -66,6 +66,22 @@ def run_scaling_experiment(X_train, X_test, y_train, y_test):
     evaluate_model(y_test, y_pred)
 
 
+def run_depth_experiment(X_train, X_test, y_train, y_test):
+    depths = [2, 5, 10, None]
+    for depth in depths:
+        print()
+        print("max_depth =", depth)
+        model = DecisionTreeClassifier(max_depth=depth, random_state=42)
+        model.fit(X_train, y_train)
+
+        train_pred = model.predict(X_train)
+        train_f1 = f1_score(y_train, train_pred)
+        print("Train F1:", train_f1)
+
+        test_pred = model.predict(X_test)
+        evaluate_model(y_test, test_pred)
+
+
 def main():
     df = load_data(DATA_PATH)
     explore_data(df)
@@ -105,6 +121,10 @@ def main():
     print()
     print("=== Experiment 1: KNN without scaling ===")
     run_scaling_experiment(X_train, X_test, y_train, y_test)
+
+    print()
+    print("=== Experiment 2: Decision Tree max_depth ===")
+    run_depth_experiment(X_train, X_test, y_train, y_test)
 
 
 if __name__ == "__main__":
