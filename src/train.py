@@ -82,6 +82,17 @@ def run_depth_experiment(X_train, X_test, y_train, y_test):
         evaluate_model(y_test, test_pred)
 
 
+def run_threshold_experiment(lr_model, X_test_scaled, y_test):
+    thresholds = [0.3, 0.5, 0.7]
+    probabilities = lr_model.predict_proba(X_test_scaled)[:, 1]
+
+    for threshold in thresholds:
+        print()
+        print("threshold =", threshold)
+        y_pred = (probabilities >= threshold).astype(int)
+        evaluate_model(y_test, y_pred)
+
+
 def main():
     df = load_data(DATA_PATH)
     explore_data(df)
@@ -125,6 +136,10 @@ def main():
     print()
     print("=== Experiment 2: Decision Tree max_depth ===")
     run_depth_experiment(X_train, X_test, y_train, y_test)
+
+    print()
+    print("=== Experiment 3: Classification Threshold (Logistic Regression) ===")
+    run_threshold_experiment(lr_model, X_test_scaled, y_test)
 
 
 if __name__ == "__main__":
