@@ -59,6 +59,13 @@ def run_cross_validation(X_train, y_train):
         print("Mean F1:", np.mean(scores["test_f1"]))
 
 
+def run_scaling_experiment(X_train, X_test, y_train, y_test):
+    knn_model = KNeighborsClassifier(n_neighbors=5)
+    knn_model.fit(X_train, y_train)
+    y_pred = knn_model.predict(X_test)
+    evaluate_model(y_test, y_pred)
+
+
 def main():
     df = load_data(DATA_PATH)
     explore_data(df)
@@ -78,7 +85,7 @@ def main():
     evaluate_model(y_test, lr_pred)
 
     print()
-    print("=== KNN ===")
+    print("=== KNN (with scaling) ===")
     knn_model = KNeighborsClassifier(n_neighbors=5)
     knn_model.fit(X_train_scaled, y_train)
     knn_pred = knn_model.predict(X_test_scaled)
@@ -94,6 +101,10 @@ def main():
     print()
     print("=== 5-Fold Cross Validation ===")
     run_cross_validation(X_train, y_train)
+
+    print()
+    print("=== Experiment 1: KNN without scaling ===")
+    run_scaling_experiment(X_train, X_test, y_train, y_test)
 
 
 if __name__ == "__main__":
