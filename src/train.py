@@ -1,3 +1,5 @@
+import json
+import joblib
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
@@ -10,6 +12,7 @@ from sklearn.preprocessing import StandardScaler
 from data_prep import load_data, explore_data, remove_duplicates, split_data, scale_data
 
 DATA_PATH = "../data/creditcard.csv"
+FINAL_THRESHOLD = 0.3
 
 
 def evaluate_model(y_test, y_pred):
@@ -93,6 +96,22 @@ def run_threshold_experiment(lr_model, X_test_scaled, y_test):
         evaluate_model(y_test, y_pred)
 
 
+def save_final_model(lr_model, scaler, feature_names, threshold):
+    joblib.dump(lr_model, "../models/model.pkl")
+    joblib.dump(scaler, "../models/scaler.pkl")
+
+    metadata = {
+        "threshold": threshold,
+        "feature_order": feature_names,
+    }
+    with open("../models/model_metadata.json", "w") as f:
+        json.dump(metadata, f, indent=2)
+
+    print("Model saved to models/model.pkl")
+    print("Scaler saved to models/scaler.pkl")
+    print("Metadata saved to models/model_metadata.json")
+
+
 def main():
     df = load_data(DATA_PATH)
     explore_data(df)
@@ -140,6 +159,11 @@ def main():
     print()
     print("=== Experiment 3: Classification Threshold (Logistic Regression) ===")
     run_threshold_experiment(lr_model, X_test_scaled, y_test)
+
+    print()
+    print("=== Saving Final Model: Logistic Regression, threshold =", FINAL_THRESHOLD, "===")
+    feature_names = list(X_train.columns)
+    save_final_model(lr_model, scaler, feature_names, FINAL_THRESHOLD)
 
 
 if __name__ == "__main__":
