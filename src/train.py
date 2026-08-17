@@ -1,7 +1,11 @@
+import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix
+from sklearn.model_selection import StratifiedKFold, cross_validate
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 from data_prep import load_data, explore_data, remove_duplicates, split_data, scale_data
 
@@ -21,6 +25,38 @@ def evaluate_model(y_test, y_pred):
     print("F1 Score:", f1)
     print("Confusion Matrix:")
     print(matrix)
+
+
+def run_cross_validation(X_train, y_train):
+    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+
+    lr_pipeline = Pipeline([
+        ("scaler", StandardScaler()),
+        ("model", LogisticRegression(max_iter=1000, random_state=42)),
+    ])
+
+    knn_pipeline = Pipeline([
+        ("scaler", StandardScaler()),
+        ("model", KNeighborsClassifier(n_neighbors=5)),
+    ])
+
+    dt_pipeline = Pipeline([
+        ("model", DecisionTreeClassifier(random_state=42)),
+    ])
+
+    cv_models = {
+        "Logistic Regression": lr_pipeline,
+        "KNN": knn_pipeline,
+        "Decision Tree": dt_pipeline,
+    }
+
+    for name, pipeline in cv_models.items():
+        scores = cross_validate(pipeline, X_train, y_train, cv=skf, scoring=["precision", "recall", "f1"])
+        print()
+        print(name)
+        print("Mean Precision:", np.mean(scores["test_precision"]))
+        print("Mean Recall:", np.mean(scores["test_recall"]))
+        print("Mean F1:", np.mean(scores["test_f1"]))
 
 
 def main():
@@ -54,6 +90,10 @@ def main():
     dt_model.fit(X_train, y_train)
     dt_pred = dt_model.predict(X_test)
     evaluate_model(y_test, dt_pred)
+
+    print()
+    print("=== 5-Fold Cross Validation ===")
+    run_cross_validation(X_train, y_train)
 
 
 if __name__ == "__main__":
