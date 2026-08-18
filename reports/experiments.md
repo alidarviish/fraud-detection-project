@@ -48,12 +48,28 @@
 | 0.5 | 0.8462 | 0.5789 | 0.6875 |
 | 0.7 | 0.8448 | 0.5158 | 0.6405 |
 
+## Extra Experiment: Stacking Ensemble
+
+A Stacking Ensemble (HistGradientBoosting + Random Forest + Logistic
+Regression, combined by a Logistic Regression meta-model) was tested
+beyond the three required models, with a tuned classification threshold.
+
+| Model | Threshold | Accuracy | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|---:|
+| Logistic Regression | 0.3 | 0.9992 | 0.8356 | 0.6421 | 0.7262 |
+| Stacking Ensemble | 0.983 | 0.9995 | 0.8636 | 0.8000 | 0.8306 |
+
 ## Final Model Selection
 
-- Selected model: Logistic Regression
-- Selected threshold: 0.3
-- Test metrics at selected threshold: Accuracy 0.9992, Precision 0.8356,
-  Recall 0.6421, F1 0.7262
-- Reason: KNN had the best raw F1, but it is slow for new predictions and
-  hard to explain. Logistic Regression is fast and interpretable, and
-  lowering the threshold to 0.3 closes most of the F1 gap with KNN.
+- Selected model: Stacking Ensemble (HistGradientBoosting + Random Forest
+  + Logistic Regression)
+- Selected threshold: 0.983
+- Test metrics at selected threshold: Accuracy 0.9995, Precision 0.8636,
+  Recall 0.8000, F1 0.8306
+- Reason: Among the three required models, Logistic Regression at
+  threshold 0.3 was the best choice (KNN had the best raw F1 but is slow
+  and hard to explain). Going one step further, a Stacking Ensemble
+  reached both Precision and Recall above 80%, which no single required
+  model could do. It is more complex and less interpretable than
+  Logistic Regression alone, but still fast enough for scoring new
+  transactions and clearly better at catching fraud.

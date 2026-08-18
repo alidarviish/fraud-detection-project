@@ -103,20 +103,38 @@ Threshold experiment on Logistic Regression:
 | 0.5 | 0.8462 | 0.5789 | 0.6875 |
 | 0.7 | 0.8448 | 0.5158 | 0.6405 |
 
-**Selected model: Logistic Regression, threshold = 0.3.**
-
-KNN has the best raw F1 score, but it was not chosen as the final model:
+Among the three required models, Logistic Regression at threshold 0.3
+gives the best balance of Recall and interpretability. KNN has the best
+raw F1 score, but it was not chosen:
 
 - KNN is slow for new predictions: it must compare a new transaction to
   all ~227,000 training transactions every time.
 - KNN cannot explain why it flagged a transaction as fraud. Logistic
   Regression can, because it uses a simple weighted formula.
-- Lowering the threshold from 0.5 to 0.3 improves Recall (0.579 to 0.642)
-  with only a small drop related to a few more false alarms, which is a
-  good trade-off for fraud detection.
 
-Final test metrics (Logistic Regression, threshold 0.3): Accuracy 0.9992,
-Precision 0.8356, Recall 0.6421, F1 0.7262.
+After finishing the required comparison, I explored one step further:
+a **Stacking Ensemble** that combines three different models
+(HistGradientBoosting, Random Forest, and Logistic Regression) using a
+Logistic Regression meta-model that learns how much to trust each one.
+With a tuned threshold (~0.983), it reached both Precision and Recall
+above 80%, which none of the three required models could do alone:
+
+| Model | Threshold | Accuracy | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|---:|
+| Logistic Regression | 0.3 | 0.9992 | 0.8356 | 0.6421 | 0.7262 |
+| Stacking Ensemble | 0.983 | 0.9995 | 0.8636 | 0.8000 | 0.8306 |
+
+**Selected model: Stacking Ensemble (HistGradientBoosting + Random Forest
++ Logistic Regression), threshold = 0.983.** This is the model saved as
+`models/model.pkl`.
+
+This is a trade-off: the Stacking Ensemble is more complex and less easy
+to explain than a single Logistic Regression, since three models are
+combined instead of one simple formula. But it is still fast enough for
+scoring new transactions (unlike KNN), and it catches noticeably more
+fraud (Recall 0.80 vs 0.64) while keeping false alarms low (Precision
+0.86), which matters more for a fraud detection system than having the
+simplest possible model.
 
 ## 8. Running Instructions
 

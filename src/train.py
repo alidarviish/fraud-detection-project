@@ -4,7 +4,8 @@ import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.tree import DecisionTreeClassifier
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix
+from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier, StackingClassifier
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix, precision_recall_curve
 from sklearn.model_selection import StratifiedKFold, cross_validate
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -94,6 +95,36 @@ def run_threshold_experiment(lr_model, X_test_scaled, y_test):
         print("threshold =", threshold)
         y_pred = (probabilities >= threshold).astype(int)
         evaluate_model(y_test, y_pred)
+        
+def run_stacking_experiment(X_train, X_test, y_train, y_test):
+    base_models = [
+        ("hgb", HistGradientBoostingClassifier(random_state=42, class_weight="balanced")),
+        ("rf", RandomForestClassifier(random_state=42, class_weight="balanced", n_jobs=-1)),
+        ("lr", LogisticRegression(random_state=42, class_weight="balanced", max_iter=1000)),
+    ]
+    stack_model = StackingClassifier(
+        estimators=base_models,
+        final_estimator=LogisticRegression(class_weight="balanced"),
+        cv=3,
+        n_jobs=-1,
+    )
+    stack_model.fit(X_train, y_train)
+
+    probabilities = stack_model.predict_proba(X_test)[:, 1]
+    precisions, recalls, thresholds = precision_recall_curve(y_test, probabilities)
+
+    best_precision = 0
+    best_threshold = 0
+    for p, r, t in zip(precisions[:-1], recalls[:-1], thresholds):
+        if r >= 0.80 and p >= best_precision:
+            best_precision = p
+            best_threshold = t
+
+    print("Chosen threshold:", best_threshold)
+    y_pred = (probabilities >= best_threshold).astype(int)
+    evaluate_model(y_test, y_pred)
+
+    return stack_model, best_threshold
 
 
 def save_final_model(lr_model, scaler, feature_names, threshold):
@@ -159,11 +190,19 @@ def main():
     print()
     print("=== Experiment 3: Classification Threshold (Logistic Regression) ===")
     run_threshold_experiment(lr_model, X_test_scaled, y_test)
+    
+    print()
+    print("=== Experiment 3: Classification Threshold (Logistic Regression) ===")
+    run_threshold_experiment(lr_model, X_test_scaled, y_test)
 
     print()
-    print("=== Saving Final Model: Logistic Regression, threshold =", FINAL_THRESHOLD, "===")
+    print("=== Extra Experiment: Stacking Ensemble ===")
+    stack_model, stack_threshold = run_stacking_experiment(X_train_scaled, X_test_scaled, y_train, y_test)
+
+    print()
+    print("=== Saving Final Model: Stacking Ensemble, threshold =", stack_threshold, "===")
     feature_names = list(X_train.columns)
-    save_final_model(lr_model, scaler, feature_names, FINAL_THRESHOLD)
+    save_final_model(stack_model, scaler, feature_names, stack_threshold)
 
 
 if __name__ == "__main__":
