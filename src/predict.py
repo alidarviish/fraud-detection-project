@@ -1,11 +1,11 @@
 import json
-import sys
 import joblib
 import pandas as pd
 
 MODEL_PATH = "../models/model.pkl"
 SCALER_PATH = "../models/scaler.pkl"
 METADATA_PATH = "../models/model_metadata.json"
+INPUT_PATH = "../input.json"
 
 
 def load_model():
@@ -24,13 +24,14 @@ def predict(record, model, scaler, metadata):
     row = pd.DataFrame([values], columns=feature_order)
     row_scaled = scaler.transform(row)
 
-    probability = model.predict_proba(row_scaled)[0, 1]
-    is_fraud = probability >= threshold
+    fraud_probability = model.predict_proba(row_scaled)[0, 1]
+    is_fraud = fraud_probability >= threshold
+    class_probability = fraud_probability if is_fraud else 1 - fraud_probability
 
     result = {
         "prediction": "Fraud" if is_fraud else "Legitimate",
         "class_id": int(is_fraud),
-        "probability": round(float(probability), 6),
+        "probability": round(float(class_probability), 6),
         "threshold": threshold,
         "status": "success",
     }
@@ -38,13 +39,18 @@ def predict(record, model, scaler, metadata):
 
 
 def main():
-    input_path = sys.argv[1]
-    with open(input_path) as f:
-        record = json.load(f)
+    with open(INPUT_PATH) as f:
+        data = json.load(f)
+
+    records = data if isinstance(data, list) else [data]
 
     model, scaler, metadata = load_model()
-    result = predict(record, model, scaler, metadata)
-    print(json.dumps(result, indent=2))
+    results = [predict(record, model, scaler, metadata) for record in records]
+
+    if len(results) == 1:
+        print(json.dumps(results[0], indent=2))
+    else:
+        print(json.dumps(results, indent=2))
 
 
 if __name__ == "__main__":

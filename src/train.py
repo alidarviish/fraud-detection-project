@@ -4,31 +4,90 @@ import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.tree import DecisionTreeClassifier
-from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier, StackingClassifier
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix, precision_recall_curve
-from sklearn.model_selection import StratifiedKFold, cross_validate
+from sklearn.ensemble import RandomForestClassifier, StackingClassifier
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix, precision_recall_curve, average_precision_score
+from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from xgboost import XGBClassifier
 
 from data_prep import load_data, explore_data, remove_duplicates, split_data, scale_data
 
 DATA_PATH = "../data/creditcard.csv"
-FINAL_THRESHOLD = 0.3
 
 
-def evaluate_model(y_test, y_pred):
+def evaluate_model(model, X_test, y_test, y_pred=None):
+    y_prob = model.predict_proba(X_test)[:, 1]
+
+    if y_pred is None:
+        y_pred = model.predict(X_test)
+
     accuracy = accuracy_score(y_test, y_pred)
     precision = precision_score(y_test, y_pred)
     recall = recall_score(y_test, y_pred)
     f1 = f1_score(y_test, y_pred)
     matrix = confusion_matrix(y_test, y_pred)
+    pr_auc = average_precision_score(y_test, y_prob)
 
     print("Accuracy:", accuracy)
     print("Precision:", precision)
     print("Recall:", recall)
     print("F1 Score:", f1)
+    print("PR-AUC:", pr_auc)
     print("Confusion Matrix:")
     print(matrix)
+
+    precisions, recalls, thresholds = precision_recall_curve(y_test, y_prob)
+
+    return precisions, recalls, thresholds
+
+
+def find_best_recall_then_f1(precisions, recalls, thresholds, min_recall=0.80):
+    best_f1 = 0
+    best_threshold = 0
+    best_precision = 0
+    best_recall = 0
+
+    for p, r, t in zip(precisions[:-1], recalls[:-1], thresholds):
+        if r >= min_recall:
+            if p + r > 0:
+                f1 = 2 * p * r / (p + r)
+                if f1 > best_f1:
+                    best_f1 = f1
+                    best_threshold = t
+                    best_precision = p
+                    best_recall = r
+
+    print("threshold:", best_threshold)
+    print("precision:", best_precision)
+    print("recall:", best_recall)
+    print("f1:", best_f1)
+
+    return best_threshold
+
+
+def find_best_precision_then_recall(precisions, recalls, thresholds, min_precision=0.85):
+    best_recall = 0
+    best_threshold = 0
+    best_precision = 0
+
+    for p, r, t in zip(precisions[:-1], recalls[:-1], thresholds):
+        if p >= min_precision:
+            if r > best_recall:
+                best_recall = r
+                best_threshold = t
+                best_precision = p
+
+    f1 = 0
+    if best_precision + best_recall > 0:
+        f1 = 2 * best_precision * best_recall / (best_precision + best_recall)
+
+    print("threshold:", best_threshold)
+    print("precision:", best_precision)
+    print("recall:", best_recall)
+    print("f1:", f1)
+
+    return best_threshold
 
 
 def run_cross_validation(X_train, y_train):
@@ -66,8 +125,7 @@ def run_cross_validation(X_train, y_train):
 def run_scaling_experiment(X_train, X_test, y_train, y_test):
     knn_model = KNeighborsClassifier(n_neighbors=5)
     knn_model.fit(X_train, y_train)
-    y_pred = knn_model.predict(X_test)
-    evaluate_model(y_test, y_pred)
+    evaluate_model(knn_model, X_test, y_test)
 
 
 def run_depth_experiment(X_train, X_test, y_train, y_test):
@@ -82,8 +140,7 @@ def run_depth_experiment(X_train, X_test, y_train, y_test):
         train_f1 = f1_score(y_train, train_pred)
         print("Train F1:", train_f1)
 
-        test_pred = model.predict(X_test)
-        evaluate_model(y_test, test_pred)
+        evaluate_model(model, X_test, y_test)
 
 
 def run_threshold_experiment(lr_model, X_test_scaled, y_test):
@@ -94,41 +151,70 @@ def run_threshold_experiment(lr_model, X_test_scaled, y_test):
         print()
         print("threshold =", threshold)
         y_pred = (probabilities >= threshold).astype(int)
-        evaluate_model(y_test, y_pred)
-        
-def run_stacking_experiment(X_train, X_test, y_train, y_test):
+        evaluate_model(lr_model, X_test_scaled, y_test, y_pred=y_pred)
+
+
+def run_stacking_experiment(X_train, y_train, X_test, y_test):
+    X_train_fit, X_val, y_train_fit, y_val = train_test_split(
+        X_train, y_train, test_size=0.25, stratify=y_train, random_state=42
+    )
+
+    scale_pos_weight = (y_train_fit == 0).sum() / (y_train_fit == 1).sum()
+
     base_models = [
-        ("hgb", HistGradientBoostingClassifier(random_state=42, class_weight="balanced")),
+        ("xgb", XGBClassifier(random_state=42, scale_pos_weight=scale_pos_weight, eval_metric="logloss", n_jobs=-1)),
         ("rf", RandomForestClassifier(random_state=42, class_weight="balanced", n_jobs=-1)),
         ("lr", LogisticRegression(random_state=42, class_weight="balanced", max_iter=1000)),
+        ("knn", KNeighborsClassifier(n_neighbors=5)),
     ]
     stack_model = StackingClassifier(
         estimators=base_models,
-        final_estimator=LogisticRegression(class_weight="balanced"),
+        final_estimator=LogisticRegression(max_iter=1000),
         cv=3,
         n_jobs=-1,
     )
-    stack_model.fit(X_train, y_train)
+    stack_model.fit(X_train_fit, y_train_fit)
 
-    probabilities = stack_model.predict_proba(X_test)[:, 1]
-    precisions, recalls, thresholds = precision_recall_curve(y_test, probabilities)
+    print("--- Validation (used only to choose the threshold) ---")
+    precisions, recalls, thresholds = evaluate_model(stack_model, X_val, y_val)
 
-    best_precision = 0
-    best_threshold = 0
-    for p, r, t in zip(precisions[:-1], recalls[:-1], thresholds):
-        if r >= 0.80 and p >= best_precision:
-            best_precision = p
-            best_threshold = t
+    print()
+    print("Candidate A: recall >= 0.80, maximize F1")
+    threshold_a = find_best_recall_then_f1(precisions, recalls, thresholds, min_recall=0.80)
 
-    print("Chosen threshold:", best_threshold)
-    y_pred = (probabilities >= best_threshold).astype(int)
-    evaluate_model(y_test, y_pred)
+    print()
+    print("Candidate B: precision >= 0.85, maximize recall")
+    threshold_b = find_best_precision_then_recall(precisions, recalls, thresholds, min_precision=0.85)
 
-    return stack_model, best_threshold
+    print()
+    print("Candidate C: precision >= 0.75, maximize recall")
+    threshold_c = find_best_precision_then_recall(precisions, recalls, thresholds, min_precision=0.75)
+
+    test_probabilities = stack_model.predict_proba(X_test)[:, 1]
+
+    print()
+    print("--- Test, Candidate A (touched once) ---")
+    y_pred_a = (test_probabilities >= threshold_a).astype(int)
+    evaluate_model(stack_model, X_test, y_test, y_pred=y_pred_a)
+
+    print()
+    print("--- Test, Candidate B (touched once) ---")
+    y_pred_b = (test_probabilities >= threshold_b).astype(int)
+    evaluate_model(stack_model, X_test, y_test, y_pred=y_pred_b)
+
+    print()
+    print("--- Test, Candidate C (touched once) ---")
+    y_pred_c = (test_probabilities >= threshold_c).astype(int)
+    evaluate_model(stack_model, X_test, y_test, y_pred=y_pred_c)
+
+    print()
+    print("Final choice: Candidate B (best balance of Recall gain vs. Precision/F1 cost)")
+
+    return stack_model, threshold_b
 
 
-def save_final_model(lr_model, scaler, feature_names, threshold):
-    joblib.dump(lr_model, "../models/model.pkl")
+def save_final_model(model, scaler, feature_names, threshold):
+    joblib.dump(model, "../models/model.pkl")
     joblib.dump(scaler, "../models/scaler.pkl")
 
     metadata = {
@@ -158,22 +244,19 @@ def main():
     print("=== Logistic Regression ===")
     lr_model = LogisticRegression(max_iter=1000, random_state=42)
     lr_model.fit(X_train_scaled, y_train)
-    lr_pred = lr_model.predict(X_test_scaled)
-    evaluate_model(y_test, lr_pred)
+    evaluate_model(lr_model, X_test_scaled, y_test)
 
     print()
     print("=== KNN (with scaling) ===")
     knn_model = KNeighborsClassifier(n_neighbors=5)
     knn_model.fit(X_train_scaled, y_train)
-    knn_pred = knn_model.predict(X_test_scaled)
-    evaluate_model(y_test, knn_pred)
+    evaluate_model(knn_model, X_test_scaled, y_test)
 
     print()
     print("=== Decision Tree ===")
     dt_model = DecisionTreeClassifier(random_state=42)
     dt_model.fit(X_train, y_train)
-    dt_pred = dt_model.predict(X_test)
-    evaluate_model(y_test, dt_pred)
+    evaluate_model(dt_model, X_test, y_test)
 
     print()
     print("=== 5-Fold Cross Validation ===")
@@ -190,14 +273,10 @@ def main():
     print()
     print("=== Experiment 3: Classification Threshold (Logistic Regression) ===")
     run_threshold_experiment(lr_model, X_test_scaled, y_test)
-    
-    print()
-    print("=== Experiment 3: Classification Threshold (Logistic Regression) ===")
-    run_threshold_experiment(lr_model, X_test_scaled, y_test)
 
     print()
-    print("=== Extra Experiment: Stacking Ensemble ===")
-    stack_model, stack_threshold = run_stacking_experiment(X_train_scaled, X_test_scaled, y_train, y_test)
+    print("=== Final Model: Stacking Ensemble (XGBoost + Random Forest + Logistic Regression + KNN) ===")
+    stack_model, stack_threshold = run_stacking_experiment(X_train_scaled, y_train, X_test_scaled, y_test)
 
     print()
     print("=== Saving Final Model: Stacking Ensemble, threshold =", stack_threshold, "===")

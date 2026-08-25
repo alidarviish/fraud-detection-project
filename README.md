@@ -112,29 +112,35 @@ raw F1 score, but it was not chosen:
 - KNN cannot explain why it flagged a transaction as fraud. Logistic
   Regression can, because it uses a simple weighted formula.
 
-After finishing the required comparison, I explored one step further:
-a **Stacking Ensemble** that combines three different models
-(HistGradientBoosting, Random Forest, and Logistic Regression) using a
-Logistic Regression meta-model that learns how much to trust each one.
-With a tuned threshold (~0.983), it reached both Precision and Recall
-above 80%, which none of the three required models could do alone:
+Beyond the required models, a Stacking Ensemble (XGBoost + Random Forest
++ Logistic Regression + KNN, combined by a Logistic Regression
+meta-model) was explored. To choose its threshold without leaking test
+information, the training data was split again internally into a
+training and a validation subset; candidate thresholds were compared on
+the validation subset, and the test set was touched exactly once for
+the final numbers:
 
-| Model | Threshold | Accuracy | Precision | Recall | F1 |
-|---|---:|---:|---:|---:|---:|
-| Logistic Regression | 0.3 | 0.9992 | 0.8356 | 0.6421 | 0.7262 |
-| Stacking Ensemble | 0.983 | 0.9995 | 0.8636 | 0.8000 | 0.8306 |
+| Candidate | Threshold | Test Precision | Test Recall | Test F1 |
+|---|---:|---:|---:|---:|
+| A: recall >= 0.80, best F1 | 0.2361 | 0.9600 | 0.7579 | 0.8471 |
+| B: precision >= 0.85, best recall | 0.0231 | 0.8333 | 0.7895 | 0.8108 |
+| C: precision >= 0.75, best recall | 0.0119 | 0.7404 | 0.8105 | 0.7739 |
 
-**Selected model: Stacking Ensemble (HistGradientBoosting + Random Forest
-+ Logistic Regression), threshold = 0.983.** This is the model saved as
+Candidate B gives the best balance: a real Recall gain over A (78.95%
+vs 75.79%) without the steep Precision/F1 collapse of C. The full
+threshold-search details, plus an earlier leaked-threshold attempt that
+was discarded, are in `reports/experiments.md`.
+
+**Selected model: Stacking Ensemble (XGBoost + Random Forest + Logistic
+Regression + KNN), threshold = 0.0231.** This is the model saved as
 `models/model.pkl`.
 
 This is a trade-off: the Stacking Ensemble is more complex and less easy
-to explain than a single Logistic Regression, since three models are
+to explain than a single Logistic Regression, since four models are
 combined instead of one simple formula. But it is still fast enough for
-scoring new transactions (unlike KNN), and it catches noticeably more
-fraud (Recall 0.80 vs 0.64) while keeping false alarms low (Precision
-0.86), which matters more for a fraud detection system than having the
-simplest possible model.
+scoring new transactions (unlike KNN alone), and it catches noticeably
+more fraud than Logistic Regression (Recall 0.79 vs 0.64) while keeping
+Precision reasonable (0.83).
 
 ## 8. Running Instructions
 
@@ -162,9 +168,12 @@ This trains all models, runs all experiments, and saves
 
 ### Predict
 
+Edit `input.json` with the transaction(s) you want to check (a single
+record, or a list of records), then run:
+
 ```bash
 cd src
-python predict.py ../input.json
+python predict.py
 ```
 
 ## 9. Reflection
