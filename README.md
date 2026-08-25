@@ -2,50 +2,48 @@
 
 ## 1. Problem Description
 
-A bank wants to find fraud transactions automatically. Each transaction
-has a label: `0` means normal, `1` means fraud. We build a model that
-predicts this label for new transactions. We need to be careful about two
-kinds of mistakes: missing a real fraud, and wrongly flagging a normal
-transaction as fraud.
+A bank wants to catch fraudulent transactions automatically. Each transaction
+in the dataset is labeled `0` (normal) or `1` (fraud), and the goal is to
+train a model that predicts this label for new transactions. Two kinds of
+mistakes matter here: missing a real fraud case, and flagging a normal
+transaction as fraud when it isn't.
 
 Dataset: [Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud)
-from Kaggle. It has columns `Time`, `V1` to `V28` (already numeric
-features), `Amount`, and `Class` (the label we want to predict).
+from Kaggle — `Time`, `V1` through `V28` (already numeric, PCA-transformed),
+`Amount`, and `Class` as the label.
 
 ## 2. Data Analysis
 
-- Total transactions: 284,807
-- Number of features: 30
-- Fraud transactions: 492 (about 0.17% of all data)
-- Missing values: 0
-- Duplicate rows removed: 1,081
+- 284,807 transactions total, 30 features
+- Only 492 are fraud — about 0.17% of the data
+- No missing values
+- 1,081 duplicate rows, removed before training
 
-## 3. Initial Hypothesis (before training)
+That 0.17% is the whole challenge of this project. Almost everything below
+comes back to dealing with that imbalance one way or another.
 
-1. **Which model will work best?** I think KNN can work well if we scale
-   the data first. Logistic Regression should also work as a simple
-   baseline. Decision Tree might overfit if we don't limit its depth.
+## 3. Initial Hypothesis
 
-2. **Which score matters most?** Recall is probably the most important,
-   because missing a real fraud is worse than a false alarm. But we still
-   need to check Precision and F1 too.
+Before training anything, here's what I expected:
 
-3. **What if the model always predicts "normal"?** Accuracy would look
-   very high (about 99.83%), but Recall would be 0. The model would catch
-   no fraud at all, even though accuracy looks good.
-
-4. **Does scaling matter for KNN?** Yes. KNN uses the distance between
-   points. `Time` and `Amount` have much bigger numbers than `V1`-`V28`.
-   Without scaling, `Time` and `Amount` would control the distance too
-   much.
-
-5. **Will Decision Tree overfit?** Yes, if we don't limit `max_depth`. The
-   tree can memorize the training data, but then it does worse on new
-   data.
+- KNN should do well once the data is scaled, since it depends on distance
+  between points. Logistic Regression is a solid simple baseline. Decision
+  Tree will probably overfit if I don't limit its depth.
+- Recall matters more than Precision here, because missing an actual fraud
+  is worse than a false alarm — but Precision and F1 still need to be
+  checked, a model that flags everything isn't useful either.
+- With data this imbalanced, Accuracy is basically useless on its own. A
+  model that always predicts "Legitimate" would score ~99.83% accuracy while
+  catching zero fraud.
+- Scaling should matter a lot for KNN specifically, since `Time` and
+  `Amount` are on a completely different numeric scale than `V1`-`V28` and
+  would otherwise dominate the distance calculation.
+- Decision Tree will overfit without a `max_depth` limit — it can just
+  memorize the training set.
 
 ## 4. Model Comparison
 
-Three models trained on one 80/20 stratified train/test split:
+Three models, one 80/20 stratified train/test split:
 
 | Model | Accuracy | Precision | Recall | F1 |
 |---|---:|---:|---:|---:|
@@ -53,7 +51,7 @@ Three models trained on one 80/20 stratified train/test split:
 | KNN | 0.9994 | 0.9559 | 0.6842 | 0.7975 |
 | Decision Tree | 0.9990 | 0.7204 | 0.7053 | 0.7128 |
 
-5-Fold Stratified Cross Validation (on the training data only):
+And with 5-fold stratified cross-validation on the training data:
 
 | Model | Mean Precision | Mean Recall | Mean F1 |
 |---|---:|---:|---:|
@@ -61,25 +59,24 @@ Three models trained on one 80/20 stratified train/test split:
 | KNN | 0.9157 | 0.7646 | 0.8318 |
 | Decision Tree | 0.7583 | 0.7431 | 0.7495 |
 
-KNN has the best F1 in both cases.
+KNN comes out on top on F1 both times.
 
 ## 5. Scaling Experiment
 
-KNN trained with and without scaling:
+Ran KNN with and without scaling to check the hypothesis from section 3:
 
 | Model | Scaling | Precision | Recall | F1 |
 |---|---|---:|---:|---:|
 | KNN | Without Scaling | 1.0000 | 0.0211 | 0.0412 |
 | KNN | With Scaling | 0.9559 | 0.6842 | 0.7975 |
 
-Without scaling, `Time` and `Amount` have much bigger numbers than
-`V1`-`V28`, so they control the distance calculation almost completely.
-This makes KNN miss almost all fraud cases (Recall near 0). With scaling,
-all features are on a similar scale, so KNN works much better.
+Confirmed — without scaling, `Time` and `Amount` swamp the distance
+calculation and KNN misses almost every fraud case (Recall near 0). Scaling
+fixes that completely.
 
 ## 6. Hyperparameter Experiment
 
-Decision Tree with different `max_depth` values:
+Decision Tree across a few `max_depth` values:
 
 | max_depth | Train F1 | Test Precision | Test Recall | Test F1 |
 |---|---:|---:|---:|---:|
@@ -88,14 +85,13 @@ Decision Tree with different `max_depth` values:
 | 10 | 0.9283 | 0.8919 | 0.6947 | 0.7811 |
 | None | 1.0000 | 0.7204 | 0.7053 | 0.7128 |
 
-When `max_depth` is `None`, Train F1 reaches 1.00 (the tree memorizes the
-training data), but Test F1 is not the best value in the table. This is
-overfitting: the tree fits the training data too closely and does worse
-on new data. `max_depth=5` gives the best balance here.
+`max_depth=None` gets Train F1 to a perfect 1.00, but that's the tree just
+memorizing the training data — Test F1 is actually the worst in the table.
+`max_depth=5` is the sweet spot.
 
 ## 7. Final Model Selection
 
-Threshold experiment on Logistic Regression:
+Threshold sweep on Logistic Regression:
 
 | Threshold | Precision | Recall | F1 |
 |---:|---:|---:|---:|
@@ -103,22 +99,19 @@ Threshold experiment on Logistic Regression:
 | 0.5 | 0.8462 | 0.5789 | 0.6875 |
 | 0.7 | 0.8448 | 0.5158 | 0.6405 |
 
-Among the three required models, Logistic Regression at threshold 0.3
-gives the best balance of Recall and interpretability. KNN has the best
-raw F1 score, but it was not chosen:
+Of the three required models, Logistic Regression at threshold 0.3 is what I
+went with. KNN technically has the higher F1, but it's not practical here:
+it has to compare a new transaction against all ~227,000 training rows every
+single time, and it can't explain *why* it flagged something the way a
+weighted formula can.
 
-- KNN is slow for new predictions: it must compare a new transaction to
-  all ~227,000 training transactions every time.
-- KNN cannot explain why it flagged a transaction as fraud. Logistic
-  Regression can, because it uses a simple weighted formula.
-
-Beyond the required models, a Stacking Ensemble (XGBoost + Random Forest
-+ Logistic Regression + KNN, combined by a Logistic Regression
-meta-model) was explored. To choose its threshold without leaking test
-information, the training data was split again internally into a
-training and a validation subset; candidate thresholds were compared on
-the validation subset, and the test set was touched exactly once for
-the final numbers:
+I also went beyond the three required models and tried a Stacking Ensemble
+(XGBoost + Random Forest + Logistic Regression + KNN, with a Logistic
+Regression meta-model on top). Picking a threshold for this one took an
+extra step to avoid leaking test information: I split the training data
+again internally into a train/validation subset, compared candidate
+thresholds on that validation subset, and only touched the test set once at
+the very end for the final numbers.
 
 | Candidate | Threshold | Test Precision | Test Recall | Test F1 |
 |---|---:|---:|---:|---:|
@@ -126,50 +119,42 @@ the final numbers:
 | B: precision >= 0.85, best recall | 0.0231 | 0.8333 | 0.7895 | 0.8108 |
 | C: precision >= 0.75, best recall | 0.0119 | 0.7404 | 0.8105 | 0.7739 |
 
-Candidate B gives the best balance: a real Recall gain over A (78.95%
-vs 75.79%) without the steep Precision/F1 collapse of C. The full
-threshold-search details, plus an earlier leaked-threshold attempt that
-was discarded, are in `reports/experiments.md`.
+I went with Candidate B. It picks up a real recall gain over A (78.95% vs
+75.79%) without precision falling off a cliff the way it does at C. The full
+threshold-search writeup, including an earlier attempt that turned out to be
+leaking test information, is in `reports/experiments.md` if you want the
+details.
 
-**Selected model: Stacking Ensemble (XGBoost + Random Forest + Logistic
-Regression + KNN), threshold = 0.0231.** This is the model saved as
-`models/model.pkl`.
+**Selected model: the Stacking Ensemble (XGBoost + Random Forest + Logistic
+Regression + KNN), threshold = 0.0231** — saved as `models/model.pkl`.
 
-This is a trade-off: the Stacking Ensemble is more complex and less easy
-to explain than a single Logistic Regression, since four models are
-combined instead of one simple formula. But it is still fast enough for
-scoring new transactions (unlike KNN alone), and it catches noticeably
-more fraud than Logistic Regression (Recall 0.79 vs 0.64) while keeping
-Precision reasonable (0.83).
+It's a harder model to explain than a plain Logistic Regression, since it's
+four models feeding into a fifth one instead of one clean formula. But it's
+still fast enough to score transactions in real time, and it catches
+noticeably more fraud than Logistic Regression alone (Recall 0.79 vs 0.64)
+while keeping Precision at a reasonable 0.83.
 
 ## 8. Running Instructions
-
-### Install
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### Dataset
-
-Put `creditcard.csv` inside the `data/` folder. Download it from
+Download `creditcard.csv` from
 [Kaggle: mlg-ulb/creditcardfraud](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud)
-if it is missing.
+and put it in the `data/` folder.
 
-### Train
+Train:
 
 ```bash
 cd src
 python train.py
 ```
 
-This trains all models, runs all experiments, and saves
-`models/model.pkl`, `models/scaler.pkl`, and `models/model_metadata.json`.
+This saves `models/model.pkl`, `models/scaler.pkl`, and
+`models/model_metadata.json`.
 
-### Predict
-
-Edit `input.json` with the transaction(s) you want to check (a single
-record, or a list of records), then run:
+Predict: edit `input.json` with the transaction(s) you want to check, then:
 
 ```bash
 cd src
@@ -178,24 +163,18 @@ python predict.py
 
 ## 9. Reflection
 
-**Q1: Why is Accuracy misleading here?**
+Accuracy is misleading here because fraud makes up only ~0.17% of the data
+— a model that just predicts "Legitimate" every time would still hit
+~99.83% accuracy while catching literally zero fraud. So accuracy alone
+tells you nothing about whether the model is actually doing its job.
 
-Only about 0.17% of transactions are fraud. A model that always predicts
-"Legitimate" would get about 99.83% accuracy but would catch zero fraud.
-So Accuracy alone does not tell us if a model is actually good at finding
-fraud.
+There's also a real trade-off between catching more fraud and generating
+more false alarms. Every experiment above shows the same pattern: push
+Recall up and Precision comes down, because the model starts flagging more
+normal transactions along the way. In practice a bank has to decide how much
+of that trade-off it's willing to accept.
 
-**Q2: What is the trade-off between catching more fraud and more false
-alarms?**
-
-When we make the model more sensitive (higher Recall), it usually flags
-more normal transactions as fraud too (lower Precision). We saw this in
-the scaling, depth, and threshold experiments. A bank must balance
-catching real fraud against bothering customers with false alarms.
-
-**Q3: With one more week, what would you improve?**
-
-- Try techniques for imbalanced data, like SMOTE or class weighting.
-- Search hyperparameters more carefully, for example with GridSearchCV.
-- Try ensemble models like Random Forest.
-- Add monitoring to check if the model's performance drops over time.
+With more time, I'd want to try SMOTE or other imbalanced-data techniques
+more seriously, run a proper GridSearchCV instead of the light tuning I did,
+and add some kind of monitoring to catch performance drift once the model's
+actually deployed.
