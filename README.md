@@ -1,5 +1,32 @@
 # Credit Card Fraud Detection Pipeline
 
+Detecting fraudulent credit card transactions in a dataset where only **0.17%** of
+transactions are fraud.
+
+| | |
+|---|---|
+| **Final model** | Stacking ensemble (XGBoost + Random Forest + Logistic Regression + KNN, with a Logistic Regression meta-model) |
+| **Decision threshold** | 0.0231, chosen on a validation split, not on the test set |
+| **Test results** | Precision **0.83** · Recall **0.79** · F1 **0.81** |
+| **Baseline** (Logistic Regression, threshold 0.3) | Precision 0.84 · Recall 0.64 · F1 0.73 |
+
+## Project Structure
+
+```
+fraud-detection-project/
+├── src/
+│   ├── data_prep.py       # loading, cleaning, splitting and scaling the data
+│   ├── train.py           # trains the model and saves it to models/
+│   └── predict.py         # scores the transactions in input.json
+├── models/                # model.pkl, scaler.pkl, model_metadata.json
+├── reports/
+│   └── experiments.md     # full threshold-search write-up
+├── input.json             # example transaction(s) for prediction
+└── requirements.txt
+```
+
+The dataset is not included; see [Running Instructions](#8-running-instructions).
+
 ## 1. Problem Description
 
 A bank wants to catch fraudulent transactions automatically. Each transaction
